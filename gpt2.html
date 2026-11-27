@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>中文 GPT‑2 续写实验</title>
+<style>
+:root{color-scheme:dark;--mint:#66ecd1;--violet:#be9bff;--muted:#b8bfd4;--line:#383e54}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#272442,#11131d 60%);color:#f5f4fc;font:15px/1.6 system-ui,sans-serif;min-height:100vh}main{max-width:1000px;margin:auto;padding:25px 16px 44px}nav,.controls,.examples{display:flex;flex-wrap:wrap;gap:9px 14px;align-items:center}a{color:var(--mint)}h1{margin:12px 0 0;font-size:clamp(30px,6vw,48px);letter-spacing:-.045em}h2{margin:0 0 8px;font-size:18px}p{margin:0 0 10px;color:var(--muted)}section{min-width:0;background:#1a1d29;border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}textarea,button,select,input{font:inherit;color:inherit}textarea,button,select{background:#24283a;border:1px solid #49516a;border-radius:8px}textarea{display:block;width:100%;min-height:85px;margin:6px 0 10px;padding:10px;resize:vertical}button,select{padding:6px 10px}button:enabled{cursor:pointer}button:disabled{opacity:.55}button:hover:enabled{border-color:var(--mint)}:focus-visible{outline:2px solid var(--mint);outline-offset:3px}#load{background:var(--mint);color:#122422;font-weight:700}#status{margin-top:8px;overflow-wrap:anywhere}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row{display:grid;grid-template-columns:minmax(70px,1fr) 2fr 62px;gap:8px;align-items:center;margin:6px 0;font-variant-numeric:tabular-nums}.row span:first-child{overflow-wrap:anywhere}.row span:last-child{text-align:right}.bar{height:8px;border-radius:5px;background:#2a2e40;overflow:hidden}.bar i{display:block;height:100%;background:var(--violet)}#candidates i{background:var(--mint)}#tokens{overflow-wrap:anywhere}input[type=file]{max-width:100%}@media(max-width:650px){.grid{grid-template-columns:1fr;gap:0}}
+</style>
+<body><main>
+<nav><a href="./index.html">← 神经网络实验室</a><a href="./next-token.html">轻量续写实验</a></nav>
+<h1>中文 GPT‑2 续写实验</h1>
+<p>用预训练模型观察下一个词元的概率，以及不同注意力头如何读取前文。</p>
+<section>
+<h2>加载模型</h2>
+<p>选择导出的 <code>gpt2-fp32.onnx</code>（304 MB）。模型在浏览器里运行，输入文本和模型文件留在本机。</p>
+<label for="file">FP32 模型文件</label>
+<div class="controls"><input id="file" type="file" accept=".onnx"><button id="load" type="button" disabled>加载 GPT‑2</button></div>
+<p id="status" role="status">等待选择模型文件。</p>
+<a href="https://huggingface.co/uer/gpt2-distil-chinese-cluecorpussmall">原模型与训练信息</a>
+</section>
+<section>
+<label for="prompt">输入中文前缀</label>
+<textarea id="prompt" maxlength="400" spellcheck="false">我今天想喝</textarea>
+<div class="examples"><button id="predict" type="button" disabled>预测下一个词元</button><button class="example" type="button">我今天想喝</button><button class="example" type="button">下雨了，出门记得带</button></div>
+<p id="tokens">模型加载后会显示实际读取的词元。</p>
+</section>
+<div class="grid">
+<section><h2>下一词元概率</h2><p>点击候选，将它追加到前缀并重新预测。</p><div id="candidates"></div></section>
+<section><h2>最后位置的注意力</h2><div class="controls"><label>层 <select id="layer"></select></label><label>头 <select id="head"></select></label></div><div id="attention"></div></section>
+</div>
+</main>
+<script type="module">
+const el = id => document.getElementById(id);
+const status = message => { el('status').textContent = message; };
+const modelSize = 304339063;
+const runtimeUrl = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
+const vocabUrl = 'https://huggingface.co/uer/gpt2-distil-chinese-cluecorpussmall/resolve/c98ef629a1ece266e9d9183add4cbe5d4b99c7d5/vocab.txt';
+let runtime, session, vocabulary, tokenIds, result, busy = false;
+
+function options(id, count, selected) {
+  for (let i = 0; i < count; i++) el(id).add(new Option(i + 1, i, false, i === selected));
+}
+options('layer', 6, 5);
+options('head', 12, 0);
+
+function tokenize(text) {
+  const words = text.replace(/\s/gu,' ').replace(/[\p{Cc}\p{Cf}\u0000\uFFFD]/gu,'')
+    .toLowerCase().normalize('NFD').replace(/\p{Mn}/gu,'')
+    .match(/[\p{Script=Han}\p{P}\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]|[^\s\p{Script=Han}\p{P}\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]+/gu) ?? [];
+  const unknown = tokenIds.get('[UNK]');
+  return words.flatMap(word => {
+    const characters = [...word];
+    if (characters.length > 100) return [unknown];
+    const pieces = [];
+    for (let start = 0; start < characters.length;) {
+      let matched = false;
+      for (let end = characters.length; end > start; end--) {
+        const piece = (start ? '##' : '') + characters.slice(start, end).join('');
+        if (!tokenIds.has(piece)) continue;
+        pieces.push(tokenIds.get(piece));
+        start = end;
+        matched = true;
+        break;
+      }
+      if (!matched) return [unknown];
+    }
+    return pieces;
+  });
+}
+
+function syncButtons() {
+  el('file').disabled = busy;
+  el('load').disabled = busy || !el('file').files.length;
+  el('predict').disabled = busy || !session;
+  for (const button of document.querySelectorAll('.example, #candidates button')) button.disabled = busy;
+}
+
+function makeRow(label, probability, append) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const name = document.createElement(append ? 'button' : 'span');
+  name.textContent = label;
+  if (append) name.addEventListener('click', append);
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  bar.setAttribute('aria-hidden','true');
+  const fill = document.createElement('i');
+  const percentage = (probability * 100).toFixed(1) + '%';
+  fill.style.width = percentage;
+  bar.append(fill);
+  const number = document.createElement('span');
+  number.textContent = percentage;
+  row.append(name, bar, number);
+  return row;
+}
+
+function showAttention() {
+  if (!result) return;
+  const {ids, attention} = result;
+  const index = (Number(el('layer').value) * 12 + Number(el('head').value)) * ids.length;
+  el('attention').replaceChildren(...ids.map((id, i) =>
+    makeRow((i + 1) + ' · ' + vocabulary[id], attention[index + i])));
+}
+
+function showCandidates(logits, prompt) {
+  const max = logits.reduce((a,b) => Math.max(a,b), -Infinity);
+  const probabilities = Array.from(logits, score => Math.exp(score - max));
+  const total = probabilities.reduce((a,b) => a + b, 0);
+  const top = probabilities.map((p,id) => ({id,p:p/total})).sort((a,b)=>b.p-a.p).slice(0,5);
+  el('candidates').replaceChildren(...top.map(({id,p}) => {
+    const label = vocabulary[id];
+    const addition = label.startsWith('##') ? label.slice(2) : /^[a-z0-9]/i.test(label) && /[a-z0-9]$/i.test(prompt) ? ' ' + label : label;
+    const canAppend = !/^\[.*\]$/.test(label) && prompt.length + addition.length <= el('prompt').maxLength;
+    return makeRow(label,p,canAppend ? () => { el('prompt').value = prompt + addition; predict(); } : null);
+  }));
+}
+
+function clearResult(message) {
+  result = null;
+  el('tokens').textContent = message;
+  el('candidates').replaceChildren();
+  el('attention').replaceChildren();
+}
+
+async function predict() {
+  if (!session || busy) return;
+  const prompt = el('prompt').value;
+  const tokens = tokenize(prompt);
+  if (!tokens.length) {
+    clearResult('请输入至少一个词元。');
+    return;
+  }
+  const ids = tokens.slice(-128);
+  busy = true;
+  el('prompt').readOnly = true;
+  syncButtons();
+  status('正在预测…');
+  try {
+    const start = performance.now();
+    const input = new runtime.Tensor('int64', BigInt64Array.from(ids,BigInt), [1,ids.length]);
+    const output = await session.run({input_ids:input});
+    result = {ids,attention:output.attentions.data};
+    el('tokens').textContent = (tokens.length > ids.length ? '最近 128 个词元 · ' : '实际词元 · ') +
+      ids.map(id => vocabulary[id]).join(' ｜ ');
+    showCandidates(output.logits.data,prompt);
+    showAttention();
+    status('预测完成 · ' + Math.round(performance.now()-start) + ' ms');
+  } catch (error) {
+    clearResult('本次预测没有结果。');
+    status('预测失败 · ' + error.message);
+  } finally {
+    busy = false;
+    el('prompt').readOnly = false;
+    syncButtons();
+  }
+}
+
+async function loadModel() {
+  const file = el('file').files[0];
+  if (!file || busy) return;
+  if (file.size !== modelSize) {
+    status('请选择本实验导出的 304 MB FP32 ONNX 文件。');
+    return;
+  }
+  busy = true;
+  syncButtons();
+  status('正在读取模型和词元表…');
+  let loaded = false;
+  try {
+    const start = performance.now();
+    const [ort, response, buffer] = await Promise.all([
+      import(runtimeUrl + 'ort.min.mjs'), fetch(vocabUrl), file.arrayBuffer(),
+    ]);
+    if (!response.ok) throw new Error('词元表下载失败');
+    const vocab = (await response.text()).trimEnd().split(/\r?\n/);
+    if (vocab.length !== 21128 || !vocab.includes('[UNK]')) throw new Error('词元表校验失败');
+    ort.env.wasm.numThreads = 1;
+    ort.env.wasm.wasmPaths = runtimeUrl;
+    const candidate = await ort.InferenceSession.create(buffer,{executionProviders:['wasm']});
+    if (candidate.inputNames.join() !== 'input_ids' ||
+        !['logits','attentions'].every(name => candidate.outputNames.includes(name))) {
+      await candidate.release();
+      throw new Error('模型缺少词元分数或注意力输出');
+    }
+    if (session) await session.release();
+    runtime = ort;
+    session = candidate;
+    vocabulary = vocab;
+    tokenIds = new Map(vocab.map((token,id)=>[token,id]));
+    loaded = true;
+    status('模型已加载 · ' + Math.round(performance.now()-start) + ' ms');
+  } catch (error) {
+    status('加载失败 · ' + error.message);
+  } finally {
+    busy = false;
+    syncButtons();
+  }
+  if (loaded) await predict();
+}
+
+el('file').addEventListener('change',syncButtons);
+el('load').addEventListener('click',loadModel);
+el('predict').addEventListener('click',predict);
+el('prompt').addEventListener('input', () => clearResult('点击预测以读取新前缀。'));
+for (const id of ['layer','head']) el(id).addEventListener('change',showAttention);
+for (const button of document.querySelectorAll('.example')) button.addEventListener('click',()=>{
+  el('prompt').value = button.textContent;
+  if (session) predict();
+});
+</script>
+</body>
+</html>
