@@ -5,29 +5,40 @@
 <title>中文 GPT‑2 续写实验</title>
 <style>
 :root{color-scheme:dark;--mint:#66ecd1;--violet:#be9bff;--muted:#b8bfd4;--line:#383e54}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#272442,#11131d 60%);color:#f5f4fc;font:15px/1.6 system-ui,sans-serif;min-height:100vh}main{max-width:1000px;margin:auto;padding:25px 16px 44px}nav,.controls,.examples{display:flex;flex-wrap:wrap;gap:9px 14px;align-items:center}a{color:var(--mint)}h1{margin:12px 0 0;font-size:clamp(30px,6vw,48px);letter-spacing:-.045em}h2{margin:0 0 8px;font-size:18px}p{margin:0 0 10px;color:var(--muted)}section{min-width:0;background:#1a1d29;border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}textarea,button,select,input{font:inherit;color:inherit}textarea,button,select{background:#24283a;border:1px solid #49516a;border-radius:8px}textarea{display:block;width:100%;min-height:85px;margin:6px 0 10px;padding:10px;resize:vertical}button,select{padding:6px 10px}button:enabled{cursor:pointer}button:disabled{opacity:.55}button:hover:enabled{border-color:var(--mint)}:focus-visible{outline:2px solid var(--mint);outline-offset:3px}#load{background:var(--mint);color:#122422;font-weight:700}#status{margin-top:8px;overflow-wrap:anywhere}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row{display:grid;grid-template-columns:minmax(70px,1fr) 2fr 62px;gap:8px;align-items:center;margin:6px 0;font-variant-numeric:tabular-nums}.row span:first-child{overflow-wrap:anywhere}.row span:last-child{text-align:right}.bar{height:8px;border-radius:5px;background:#2a2e40;overflow:hidden}.bar i{display:block;height:100%;background:var(--violet)}#candidates i{background:var(--mint)}#tokens{overflow-wrap:anywhere}input[type=file]{max-width:100%}@media(max-width:650px){.grid{grid-template-columns:1fr;gap:0}}
+
+main{max-width:1160px}header{padding:15px 0 6px}nav a{text-decoration:none}nav a:hover{text-decoration:underline}.load-panel{display:flex;align-items:center;flex-wrap:wrap;gap:10px 22px}.load-panel h2,.load-panel p{margin:0}#status{margin:0;font-size:13px}.grid{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}#predict:enabled{background:var(--mint);color:#122422;font-weight:700}textarea{font-size:18px}.studio{padding:20px}.pipeline{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.pipeline li{padding:10px;background:#111521;border:1px solid var(--line);border-radius:8px}.pipeline span,.pipeline strong{display:block;overflow-wrap:anywhere}.pipeline span{font-size:12px;color:var(--muted)}.pipeline strong{color:var(--mint)}.attention-header{display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px;margin-top:18px}.heat-scroll{overflow:auto}.heatmap{display:grid;gap:4px;width:max-content;max-width:none;margin:5px 0 12px}.heatmap:empty{margin:0}.heat-label{font-size:12px;text-align:center;white-space:nowrap;align-self:center;color:var(--muted);max-width:74px;overflow:hidden;text-overflow:ellipsis}.heat-cell{min-width:20px;min-height:16px;border-radius:3px}.heat-row{padding:0 5px;font-size:12px}.heat-row[aria-pressed=true]{border-color:var(--mint);color:var(--mint)}details{margin-top:8px}summary{cursor:pointer;color:var(--mint)}#attention{max-height:240px;overflow:auto}footer{margin-top:14px;font-size:13px}@media(max-width:650px){.grid{grid-template-columns:1fr}.studio{padding:12px}.load-panel{align-items:flex-start}.pipeline strong{font-size:12px}}
 </style>
 <body><main>
-<nav><a href="./index.html">← 神经网络实验室</a><a href="./next-token.html">轻量续写实验</a></nav>
-<h1>中文 GPT‑2 续写实验</h1>
-<p>用预训练模型观察下一个词元的概率，以及不同注意力头如何读取前文。</p>
-<section>
-<h2>加载模型</h2>
-<p>选择导出的 <code>gpt2-fp32.onnx</code>（304 MB）。模型在浏览器里运行，输入文本和模型文件留在本机。</p>
-<label for="file">FP32 模型文件</label>
-<div class="controls"><input id="file" type="file" accept=".onnx"><button id="load" type="button" disabled>加载 GPT‑2</button></div>
-<p id="status" role="status">等待选择模型文件。</p>
-<a href="https://huggingface.co/uer/gpt2-distil-chinese-cluecorpussmall">原模型与训练信息</a>
-</section>
-<section>
-<label for="prompt">输入中文前缀</label>
-<textarea id="prompt" maxlength="400" spellcheck="false">我今天想喝</textarea>
-<div class="examples"><button id="predict" type="button" disabled>预测下一个词元</button><button class="example" type="button">我今天想喝</button><button class="example" type="button">下雨了，出门记得带</button></div>
-<p id="tokens">模型加载后会显示实际读取的词元。</p>
+<nav><a href="./index.html">神经网络实验室</a><a href="./next-token.html">轻量续写</a><a href="./transformer.html">注意力公式</a></nav>
+<header><h1>中文 GPT‑2 续写实验</h1><p>输入一段文字，查看模型读到了什么、关注了哪里，以及下一步会怎么写。</p></header>
+<section class="load-panel" aria-label="模型加载">
+  <div><h2>FP32 模型</h2><p>选择本地模型文件，推理在浏览器里运行。</p></div>
+  <div class="controls"><input id="file" aria-label="FP32 模型文件" type="file" accept=".onnx"><button id="load" type="button" disabled>加载 GPT‑2</button></div>
+  <p id="status" role="status">等待选择 gpt2-fp32.onnx（304 MB）。</p>
 </section>
 <div class="grid">
-<section><h2>下一词元概率</h2><p>点击候选，将它追加到前缀并重新预测。</p><div id="candidates"></div></section>
-<section><h2>最后位置的注意力</h2><div class="controls"><label>层 <select id="layer"></select></label><label>头 <select id="head"></select></label></div><div id="attention"></div></section>
+  <section>
+    <h2><label for="prompt">输入前缀</label></h2>
+    <textarea id="prompt" maxlength="400" spellcheck="false">我今天想喝</textarea>
+    <div class="examples"><button id="predict" type="button" disabled>预测下一个词元</button><button class="example" type="button">我今天想喝</button><button class="example" type="button">下雨了，出门记得带</button></div>
+  </section>
+  <section><h2>下一词元概率</h2><p>点击词元，将它接到句尾并重新预测。</p><div id="candidates"></div></section>
 </div>
+<section class="studio">
+  <h2>模型运行可视化</h2>
+  <ol class="pipeline" aria-label="模型计算流程">
+    <li><span>词元切分</span><strong id="step-tokens">等待预测</strong></li>
+    <li><span>因果自注意力</span><strong id="step-attention">6 层 × 12 头</strong></li>
+    <li><span>输出层与 Softmax</span><strong id="step-output">21,128 个分数</strong></li>
+  </ol>
+  <p id="tokens">加载模型并预测后，这里会显示实际输入的词元。</p>
+  <div class="attention-header"><div><h2>最后一个位置看向哪里</h2><p id="query-label">热图的每列对应一个输入位置，颜色越亮，注意力权重越高。</p></div>
+  <div class="controls"><label>层 <select id="layer"></select></label><label>头 <select id="head"></select></label></div></div>
+  <p><small>每格显示该头分给对应位置的权重。注意力权重描述信息汇总，下一词元概率来自模型的输出层。</small></p>
+  <div class="heat-scroll"><div id="heatmap" class="heatmap" aria-label="当前层 12 个注意力头的权重"></div></div>
+  <details><summary>查看选中注意力头的具体权重</summary><div id="attention"></div></details>
+</section>
+<footer><a href="https://huggingface.co/uer/gpt2-distil-chinese-cluecorpussmall">原模型与训练信息</a></footer>
 </main>
 <script type="module">
 const el = id => document.getElementById(id);
@@ -94,10 +105,52 @@ function makeRow(label, probability, append) {
   return row;
 }
 
+function showHeatmap(ids, attention, layer, selectedHead) {
+  const grid = el('heatmap');
+  grid.style.gridTemplateColumns = 'auto repeat(' + ids.length + ', minmax(24px, auto))';
+  const fragment = document.createDocumentFragment();
+  const label = text => {
+    const item = document.createElement('span');
+    item.className = 'heat-label';
+    item.textContent = item.title = text;
+    return item;
+  };
+  fragment.append(label('头'));
+  ids.forEach(id => fragment.append(label(vocabulary[id])));
+  for (let head = 0; head < 12; head++) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'heat-row';
+    button.textContent = '头 ' + (head + 1);
+    button.setAttribute('aria-pressed', String(head === selectedHead));
+    button.addEventListener('click', () => {
+      el('head').value = head;
+      showAttention();
+      grid.querySelectorAll('button')[head].focus();
+    });
+    fragment.append(button);
+    ids.forEach((id, i) => {
+      const weight = attention[(layer * 12 + head) * ids.length + i];
+      const cell = document.createElement('span');
+      cell.className = 'heat-cell';
+      cell.style.background = 'rgba(190,155,255,' + (0.09 + 0.91 * weight) + ')';
+      cell.title = '头 ' + (head + 1) + ' · 位置 ' + (i + 1) + '「' + vocabulary[id] + '」 · ' + (100 * weight).toFixed(1) + '%';
+      cell.setAttribute('aria-hidden', 'true');
+      fragment.append(cell);
+    });
+  }
+  grid.replaceChildren(fragment);
+}
+
 function showAttention() {
   if (!result) return;
   const {ids, attention} = result;
-  const index = (Number(el('layer').value) * 12 + Number(el('head').value)) * ids.length;
+  const layer = Number(el('layer').value);
+  const head = Number(el('head').value);
+  const index = (layer * 12 + head) * ids.length;
+  el('step-attention').textContent = '第 ' + (layer + 1) + ' 层 · 头 ' + (head + 1);
+  el('query-label').textContent = '查询词元「' + vocabulary[ids.at(-1)] + '」。每列是一个输入位置，点左侧的头编号切换。';
+  showHeatmap(ids, attention, layer, head);
   el('attention').replaceChildren(...ids.map((id, i) =>
     makeRow((i + 1) + ' · ' + vocabulary[id], attention[index + i])));
 }
@@ -107,6 +160,7 @@ function showCandidates(logits, prompt) {
   const probabilities = Array.from(logits, score => Math.exp(score - max));
   const total = probabilities.reduce((a,b) => a + b, 0);
   const top = probabilities.map((p,id) => ({id,p:p/total})).sort((a,b)=>b.p-a.p).slice(0,5);
+  el('step-output').textContent = '首选「' + vocabulary[top[0].id] + '」 · ' + (top[0].p * 100).toFixed(1) + '%';
   el('candidates').replaceChildren(...top.map(({id,p}) => {
     const label = vocabulary[id];
     const addition = label.startsWith('##') ? label.slice(2) : /^[a-z0-9]/i.test(label) && /[a-z0-9]$/i.test(prompt) ? ' ' + label : label;
@@ -120,6 +174,11 @@ function clearResult(message) {
   el('tokens').textContent = message;
   el('candidates').replaceChildren();
   el('attention').replaceChildren();
+  el('heatmap').replaceChildren();
+  el('step-tokens').textContent = '等待预测';
+  el('step-attention').textContent = '6 层 × 12 头';
+  el('step-output').textContent = '21,128 个分数';
+  el('query-label').textContent = '热图的每列对应一个输入位置，颜色越亮，注意力权重越高。';
 }
 
 async function predict() {
@@ -140,6 +199,7 @@ async function predict() {
     const input = new runtime.Tensor('int64', BigInt64Array.from(ids,BigInt), [1,ids.length]);
     const output = await session.run({input_ids:input});
     result = {ids,attention:output.attentions.data};
+    el('step-tokens').textContent = ids.length + ' 个输入位置';
     el('tokens').textContent = (tokens.length > ids.length ? '最近 128 个词元 · ' : '实际词元 · ') +
       ids.map(id => vocabulary[id]).join(' ｜ ');
     showCandidates(output.logits.data,prompt);
