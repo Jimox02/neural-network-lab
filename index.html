@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>神经网络实验室</title>
+<style>
+:root{color-scheme:dark;--bg:#10121a;--panel:#191c28;--line:#303548;--text:#f3f3fb;--muted:#aeb6ce;--mint:#66ecd1;--purple:#be9bff}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% 0%,#21223a,transparent 55%),var(--bg);color:var(--text);font:15px/1.6 system-ui,sans-serif}main{max-width:1280px;margin:auto;padding:38px 24px}header{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:22px}h1{font-size:clamp(30px,5vw,52px);letter-spacing:-.05em;margin:0}h2,h3,p{margin:0}h2{font-size:17px}h3{font-size:15px}.muted,small{color:var(--muted)}.workspace{display:grid;grid-template-columns:255px minmax(0,1fr) minmax(0,1fr);gap:16px}.card{min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}.settings{grid-row:span 2}.card h2{margin-bottom:12px}.field{display:block;margin:10px 0;color:var(--muted);font-size:13px}select,input,button{font:inherit;color:var(--text);border:1px solid #444a60;background:#222638;border-radius:8px;padding:7px 9px}select,input{display:block;width:100%;margin-top:4px}input[type=range]{padding:0;accent-color:var(--mint)}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}.actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:15px}#run{background:var(--mint);color:#10201d;font-weight:750;border-color:transparent;grid-column:span 2}canvas{display:block;width:100%;background:#10121c;border:1px solid var(--line);border-radius:10px}#map{aspect-ratio:1}#network{height:180px}#loss{height:164px}.stack{display:grid;gap:16px;align-content:start}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}.metric{padding:10px 14px;background:#151824;border:1px solid var(--line);border-radius:10px}.metric strong{display:block;font:600 24px ui-monospace,monospace}.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px}.mint{color:var(--mint)}.purple{color:var(--purple)}.lesson{grid-column:2/-1}.lesson p{margin-top:6px}#status{display:block;min-height:24px;margin-top:6px}@media(max-width:1000px){.workspace{grid-template-columns:225px 1fr}.settings{grid-row:auto}.lesson{grid-column:1/-1}.stack{grid-column:1/-1;grid-template-columns:1fr 1fr}}@media(max-width:640px){main{padding:20px 12px}.workspace,.stack{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body><main>
+<header><h1>神经网络实验室</h1><p class="muted">搭建一个小型网络，观察它如何从样本中学会分类。</p></header>
+<section class="metrics" aria-label="训练指标">
+<div class="metric"><small>训练轮数</small><strong id="epoch">0</strong></div>
+<div class="metric"><small>训练损失</small><strong id="trainLoss">—</strong></div>
+<div class="metric"><small>验证损失</small><strong id="validLoss">—</strong></div>
+<div class="metric"><small>验证准确率</small><strong id="accuracy">—</strong></div>
+</section>
+<div class="workspace">
+<section class="card settings"><h2>实验设置</h2>
+<label class="field">数据集<select id="dataset"><option value="xor">异或 XOR</option><option value="circle">同心圆</option><option value="linear">线性分隔</option></select></label>
+<label class="field">隐藏层<select id="depth"><option value="0">0 层 · 逻辑回归</option><option value="1" selected>1 层</option><option value="2">2 层</option><option value="3">3 层</option></select></label>
+<label class="field">每层神经元<select id="width"><option>2</option><option>4</option><option selected>8</option><option>16</option></select></label>
+<label class="field">激活函数<select id="activation"><option value="tanh">Tanh</option><option value="relu">ReLU</option><option value="linear">线性</option></select></label>
+<label class="field">学习率<select id="rate"><option>0.01</option><option>0.05</option><option selected>0.1</option><option>0.3</option><option>1</option></select></label>
+<label class="field">样本噪声 <output id="noiseValue">0.08</output><input id="noise" type="range" min="0" max="0.4" step=".01" value=".08"></label>
+<label class="field">随机种子<input id="seed" type="number" min="0" max="4294967295" value="42"></label>
+<div class="actions"><button id="run">开始训练</button><button id="step">训练一轮</button><button id="reset">重置</button></div>
+<small id="status" role="status">等待训练</small></section>
+<section class="card"><h2>分类边界</h2><canvas id="map" width="420" height="420" role="img" aria-label="模型预测概率和样本散点"></canvas>
+<div class="legend"><span class="mint">● 类别 0</span><span class="purple">● 类别 1</span><span class="muted">空心点为验证样本</span></div>
+<p><small>背景颜色表示预测类别，颜色越浓，模型越有把握。</small></p></section>
+<div class="stack">
+<section class="card"><h2>网络结构</h2><canvas id="network" width="420" height="180" role="img" aria-label="网络层和连接权重"></canvas><div class="legend"><span class="mint">正权重</span><span class="purple">负权重</span><span class="muted">连线越粗，权重绝对值越大</span></div></section>
+<section class="card"><h2>损失曲线</h2><canvas id="loss" width="420" height="164" role="img" aria-label="训练与验证交叉熵曲线"></canvas><div class="legend"><span class="mint">训练集</span><span class="purple">验证集</span><span class="muted">最近 200 轮</span></div></section>
+</div>
+<section class="card lesson"><h2>对照实验 · 异或 XOR</h2><p class="muted">保持数据和种子固定，先用 0 个隐藏层训练，观察一条直线能否分开四个象限。再改成 1 个隐藏层，用 Tanh 训练，对比验证准确率和分类边界。最后把激活改成线性，观察多一层是否依然有效。</p></section>
+</div></main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const colors = ['#66ecd1', '#be9bff'];
+const sigmoid = x => 1 / (1 + Math.exp(-x));
+
+function randomGenerator(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+function generateSamples(kind, count, noise, random) {
+  return Array.from({length: count}, (_, i) => {
+    const label = i % 2;
+    const angle = random() * Math.PI * 2;
+    let x, y;
+    if (kind === 'circle') {
+      const radius = (label ? .72 : .30) + .20 * (random() - .5);
+      x = radius * Math.cos(angle);
+      y = radius * Math.sin(angle);
+    } else if (kind === 'linear') {
+      x = random() * .76 + .10;
+      if (!label) x = -x;
+      y = random() * 1.7 - .85;
+    } else {
+      x = (random() < .5 ? -1 : 1) * (.14 + random() * .65);
+      y = Math.sign(x) * (label ? -1 : 1) * (.14 + random() * .65);
+    }
+    const jitter = () => (random() + random() - 1) * noise;
+    const bound = value => Math.max(-.99, Math.min(.99, value));
+    return {input: [bound(x + jitter()), bound(y + jitter())], label};
+  });
+}
+
+const activations = {
+  tanh: {apply: Math.tanh, slope: (_, value) => 1 - value * value},
+  relu: {apply: x => Math.max(0, x), slope: x => Number(x > 0)},
+  linear: {apply: x => x, slope: () => 1},
+};
+
+class Network {
+  constructor(sizes, activation, random) {
+    this.sizes = sizes;
+    this.activation = activations[activation];
+    this.layers = sizes.slice(1).map((size, index) => {
+      const bound = Math.sqrt(6 / (sizes[index] + size));
+      return Array.from({length: size}, () => ({
+        bias: 0,
+        weights: Array.from({length: sizes[index]}, () => (2 * random() - 1) * bound),
+      }));
+    });
+  }
+
+  forward(input) {
+    const values = [input];
+    const logits = [];
+    this.layers.forEach((layer, i) => {
+      const z = layer.map(neuron => neuron.weights.reduce(
+        (sum, weight, j) => sum + weight * values[i][j], neuron.bias));
+      logits.push(z);
+      values.push(z.map(i === this.layers.length - 1 ? sigmoid : this.activation.apply));
+    });
+    return {values, logits, prediction: values.at(-1)[0]};
+  }
+
+  update(sample, rate) {
+    const {values, logits, prediction} = this.forward(sample.input);
+    let delta = [prediction - sample.label];
+    for (let i = this.layers.length - 1; i >= 0; i--) {
+      const layer = this.layers[i];
+      const previous = Array(values[i].length).fill(0);
+      layer.forEach((neuron, j) => {
+        neuron.weights.forEach((weight, k) => {
+          previous[k] += weight * delta[j];
+          neuron.weights[k] -= rate * delta[j] * values[i][k];
+        });
+        neuron.bias -= rate * delta[j];
+      });
+      if (i > 0) {
+        delta = previous.map((value, k) =>
+          value * this.activation.slope(logits[i - 1][k], values[i][k]));
+      }
+    }
+  }
+
+  evaluate(samples) {
+    let loss = 0;
+    let correct = 0;
+    for (const sample of samples) {
+      const {prediction, logits} = this.forward(sample.input);
+      const z = logits.at(-1)[0];
+      loss += Math.max(z, 0) - sample.label * z + Math.log1p(Math.exp(-Math.abs(z)));
+      correct += Number(Number(prediction >= .5) === sample.label);
+    }
+    return {loss: loss / samples.length, accuracy: correct / samples.length};
+  }
+}
+
+let model, train, valid, shuffleRandom, epoch, history, frame;
+
+function renderMap() {
+  const canvas = el('map');
+  const context = canvas.getContext('2d');
+  const size = canvas.width;
+  const cells = 60;
+  for (let y = 0; y < cells; y++) {
+    for (let x = 0; x < cells; x++) {
+      const {prediction} = model.forward([2 * (x + .5) / cells - 1, 1 - 2 * (y + .5) / cells]);
+      const color = prediction < .5 ? [70, 190, 163] : [158, 110, 232];
+      const intensity = .10 + Math.abs(prediction - .5) * 1.05;
+      context.fillStyle = 'rgb(' + color.map((channel, index) =>
+        Math.round([15, 18, 29][index] * (1 - intensity) + channel * intensity)).join(',') + ')';
+      context.fillRect(x * size / cells, y * size / cells, size / cells, size / cells);
+    }
+  }
+  context.strokeStyle = '#ffffff28';
+  context.beginPath();
+  context.moveTo(size / 2, 0);
+  context.lineTo(size / 2, size);
+  context.moveTo(0, size / 2);
+  context.lineTo(size, size / 2);
+  context.stroke();
+  for (const [samples, filled] of [[train, true], [valid, false]]) {
+    for (const {input: [x, y], label} of samples) {
+      context.beginPath();
+      context.arc((x + 1) * size / 2, (1 - y) * size / 2, 3, 0, Math.PI * 2);
+      context.fillStyle = filled ? colors[label] : '#10121c';
+      context.strokeStyle = filled ? '#10121c' : colors[label];
+      context.fill();
+      context.stroke();
+    }
+  }
+}
+
+function renderNetwork() {
+  const canvas = el('network');
+  const context = canvas.getContext('2d');
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  const coordinates = model.sizes.map((count, i) =>
+    Array.from({length: count}, (_, j) => [
+      30 + i * (canvas.width - 60) / (model.sizes.length - 1),
+      8 + (canvas.height - 16) * (j + 1) / (count + 1),
+    ]));
+  model.layers.forEach((layer, i) => layer.forEach(({weights}, j) =>
+    weights.forEach((weight, k) => {
+      context.beginPath();
+      context.moveTo(...coordinates[i][k]);
+      context.lineTo(...coordinates[i + 1][j]);
+      context.strokeStyle = weight >= 0 ? '#66ecd186' : '#be9bff86';
+      context.lineWidth = Math.min(4, .3 + Math.abs(weight));
+      context.stroke();
+    })));
+  coordinates.forEach(layer => layer.forEach(([x, y]) => {
+    context.beginPath();
+    context.arc(x, y, 4, 0, Math.PI * 2);
+    context.fillStyle = '#eef0ff';
+    context.fill();
+  }));
+}
+
+function renderLoss() {
+  const canvas = el('loss');
+  const context = canvas.getContext('2d');
+  const top = 12;
+  const bottom = canvas.height - 22;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  const maximum = Math.max(.1, ...history.flatMap(point => [point.train, point.valid]));
+  context.font = '11px monospace';
+  for (const fraction of [0, .5, 1]) {
+    const y = bottom - fraction * (bottom - top);
+    context.fillStyle = '#aeb6ce';
+    context.fillText((maximum * fraction).toFixed(2), 5, y + 4);
+    context.fillStyle = '#303548';
+    context.fillRect(43, y, canvas.width - 54, 1);
+  }
+  for (const [index, key] of ['train', 'valid'].entries()) {
+    context.beginPath();
+    history.forEach((point, i) => {
+      const x = 43 + i * (canvas.width - 54) / Math.max(history.length - 1, 1);
+      const y = bottom - point[key] / maximum * (bottom - top);
+      if (i === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    });
+    context.strokeStyle = colors[index];
+    context.lineWidth = 2;
+    context.stroke();
+  }
+  context.fillStyle = '#aeb6ce';
+  context.fillText('轮数 ' + (epoch - history.length + 1) + ' – ' + epoch, 43, canvas.height - 5);
+}
+
+function record() {
+  const training = model.evaluate(train);
+  const validation = model.evaluate(valid);
+  if (!Number.isFinite(training.loss + validation.loss)) return false;
+  history.push({train: training.loss, valid: validation.loss});
+  if (history.length > 200) history.shift();
+  el('epoch').textContent = epoch;
+  el('trainLoss').textContent = training.loss.toFixed(3);
+  el('validLoss').textContent = validation.loss.toFixed(3);
+  el('accuracy').textContent = (validation.accuracy * 100).toFixed(1) + '%';
+  return true;
+}
+
+function redraw() {
+  renderMap();
+  renderNetwork();
+  renderLoss();
+}
+
+function pause(status) {
+  cancelAnimationFrame(frame);
+  frame = null;
+  el('run').textContent = epoch ? '继续训练' : '开始训练';
+  el('step').disabled = false;
+  el('status').textContent = status;
+}
+
+function reset() {
+  epoch = 0;
+  history = [];
+  pause('等待训练');
+  const seed = Number(el('seed').value) >>> 0;
+  el('seed').value = seed;
+  const noise = Number(el('noise').value);
+  el('noiseValue').value = noise.toFixed(2);
+  const dataRandom = randomGenerator(seed);
+  train = generateSamples(el('dataset').value, 180, noise, dataRandom);
+  valid = generateSamples(el('dataset').value, 60, noise, dataRandom);
+  shuffleRandom = randomGenerator(seed ^ 0x9e3779b9);
+  const hidden = Array(Number(el('depth').value)).fill(Number(el('width').value));
+  el('width').disabled = el('activation').disabled = hidden.length === 0;
+  model = new Network([2, ...hidden, 1], el('activation').value, randomGenerator(seed ^ 0x85ebca6b));
+  record();
+  redraw();
+}
+
+function trainEpoch() {
+  for (let i = train.length - 1; i > 0; i--) {
+    const j = Math.floor(shuffleRandom() * (i + 1));
+    [train[i], train[j]] = [train[j], train[i]];
+  }
+  const rate = Number(el('rate').value);
+  train.forEach(sample => model.update(sample, rate));
+  epoch++;
+  if (record()) return true;
+  pause('训练发散，请降低学习率后重试。');
+  el('run').disabled = el('step').disabled = true;
+  return false;
+}
+
+function tick() {
+  for (let i = 0; i < 3; i++) {
+    if (!trainEpoch()) return;
+  }
+  redraw();
+  frame = requestAnimationFrame(tick);
+}
+
+function restart() {
+  el('run').disabled = false;
+  reset();
+}
+
+el('run').addEventListener('click', () => {
+  if (frame != null) {
+    pause('已暂停');
+    return;
+  }
+  el('run').textContent = '暂停训练';
+  el('step').disabled = true;
+  el('status').textContent = '训练中';
+  frame = requestAnimationFrame(tick);
+});
+el('step').addEventListener('click', () => {
+  if (trainEpoch()) {
+    redraw();
+    pause('已完成一轮训练');
+  }
+});
+el('reset').addEventListener('click', restart);
+for (const id of ['dataset', 'depth', 'width', 'activation', 'seed', 'rate']) {
+  el(id).addEventListener('change', restart);
+}
+el('noise').addEventListener('input', restart);
+reset();
+</script></body></html>
